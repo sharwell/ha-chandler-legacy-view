@@ -49,6 +49,7 @@ from .cycle import (
 )
 from .device_registry import async_update_device_serial_number
 from .discovery import ValveDiscoveryChange, ValveDiscoveryManager, _map_valve_type
+from .entity import advertisement_is_clack_valve
 from .models import ValveAdvertisement, ValveCapabilities, ValveCycleStatus, ValveDashboardData
 from .evb034 import Evb034ProtocolError, Evb034Session
 from .evb034_data import (
@@ -641,6 +642,15 @@ class ValveConnection:
 
         return self._entity_capabilities
 
+    @property
+    def latest_advertisement(self) -> ValveAdvertisement | None:
+        """Return the latest valve metadata, including Evb034 packet identity.
+
+        Read on the HA event loop. The record is shared and should be treated
+        as read-only. None means no advertisement has been observed yet.
+        """
+        return self._advertisement
+
     def cycle_action_supported(self, action: CycleAction) -> bool:
         """Return whether the valve program supports the selected button.
 
@@ -1111,6 +1121,11 @@ class ValveConnection:
         previous = self._entity_capabilities
         complete = advertisement.manufacturer_data_complete
         firmware = advertisement.firmware_version
+        if advertisement.model == "Evb034":
+            # Its advertisement does not confirm the packet's Clack and twin
+            # flags. Both can change which Dashboard rows apply to a type code.
+            self._update_entity_capabilities(firmware_version=firmware if complete else None)
+            return
         self._update_entity_capabilities(
             firmware_version=firmware if complete else None,
             is_twin_valve=(
@@ -1125,6 +1140,11 @@ class ValveConnection:
                 else None
             ),
             valve_type_full=advertisement.valve_type_full if complete else None,
+            is_clack_valve=(
+                advertisement_is_clack_valve(advertisement)
+                if complete and advertisement.model == "Evb019" and advertisement.name
+                else None
+            ),
         )
 
     def add_capability_listener(self, listener: Callable[[], None]) -> CALLBACK_TYPE:
@@ -2264,14 +2284,14 @@ class ValveConnection:
         valve_type = integer(packet, "dlvt")
         twin = integer(packet, "dli")
         clack = integer(packet, "dlic")
+        is_clack = self._entity_capabilities.is_clack_valve
         if clack in (0, 1):
-            updates["is_clack_valve"] = bool(clack)
+            is_clack = bool(clack)
+            updates["is_clack_valve"] = is_clack
         if valve_type is not None:
-            updates.update(valve_type_full=valve_type,
-                           valve_type=_map_valve_type(
-                               valve_type, clack == 1 if clack in (0, 1)
-                               else self._entity_capabilities.is_clack_valve is True
-                           ))
+            updates["valve_type_full"] = valve_type
+            if is_clack is not None:
+                updates["valve_type"] = _map_valve_type(valve_type, is_clack)
         if twin in (0, 1):
             updates["is_twin_valve"] = bool(twin)
         series = integer(packet, "dlvs")
@@ -3584,7 +3604,15 @@ class ValveConnection:
             return
         self._device_list_is_twin_valve = bool(packet[2])
         self._previous_protocol.observe_device_list(packet)
-        valve_type = _map_valve_type(packet[3], False)
+        # Evb019 uses the advertised name to distinguish Clack, whose type
+        # numbers have different meanings from the standard valve programs.
+        advertisement = self._advertisement
+        is_clack = (
+            advertisement_is_clack_valve(advertisement)
+            if advertisement is not None and advertisement.name
+            else self._entity_capabilities.is_clack_valve
+        )
+        valve_type = _map_valve_type(packet[3], is_clack is True)
         self._device_list_valve_type = None if valve_type == "Unknown" else valve_type
 
         decoded_password = self._decode_device_list_password(packet)
@@ -3618,6 +3646,7 @@ class ValveConnection:
                 is_twin_valve=self._device_list_is_twin_valve,
                 valve_type=self._device_list_valve_type,
                 valve_type_full=packet[3] if self._device_list_valve_type is not None else None,
+                is_clack_valve=is_clack,
             )
 
         serial_number = self._extract_serial_number(packet)

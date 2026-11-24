@@ -3,8 +3,6 @@
 from datetime import datetime
 import pytest
 
-from homeassistant.const import EVENT_STATE_CHANGED
-from homeassistant.core import callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from custom_components.chandler_legacy_view.const import DOMAIN
@@ -28,7 +26,7 @@ from test_evb034_entities import setup_readings, sensor_id
     (1, 7, 0, 7, "BackwashingFilter", False),
     (1, 8, 0, 7, "MeteredSoftener", True),
     (1, 9, 1, 7, "BackwashingFilter", True),
-    (0, 999, 0, 99, "Unknown", False),
+    (0, 999, 0, 99, "Unknown", None),
 ])
 async def test_reported_variant_and_series_match_existing_readings_and_applicability(
     hass, entry_factory, runtime_factory, bluetooth_io, transport, clock,
@@ -38,6 +36,10 @@ async def test_reported_variant_and_series_match_existing_readings_and_applicabi
         hass, entry_factory, runtime_factory, bluetooth_io, transport, 608, valve_type,
         dlic=clack, dli=twin, dlvs=series, dlcf=list(b"2.7A"),
     )
+    # A complete advertisement can still be ambiguous without dlic and dli.
+    assert all(sensor_id(hass, suffix) is None for suffix in (
+        "battery", "days_until_regeneration", "water_hardness", "soft_water_remaining",
+    ))
     valve.dashboards.append(frames({"dwu": 12345, "dtgr": 45678, "dcdo": 3,
         "dh": 0 if clack else 12, "dm": 41, "da": 1 if clack else 0,
         "dbl": 9500, "gpf": 125, "dpfd": 975, "dwh": 21}))
@@ -46,14 +48,23 @@ async def test_reported_variant_and_series_match_existing_readings_and_applicabi
     assert float(hass.states.get(sensor_id(hass, "water_usage_today")).state) == (123.45 if clack else 12345)
     assert float(hass.states.get(sensor_id(hass, "present_flow")).state) == 1.25
     assert float(hass.states.get(sensor_id(hass, "peak_flow_today")).state) == 9.75
-    assert hass.states.get(sensor_id(hass, "battery")).state == ("unavailable" if clack else "100")
-    assert hass.states.get(sensor_id(hass, "days_until_regeneration")).state == ("unavailable" if metered else "3")
+    battery = sensor_id(hass, "battery")
+    days = sensor_id(hass, "days_until_regeneration")
+    if clack:
+        assert battery is None
+    else:
+        assert hass.states.get(battery).state == "100"
+    if metered is False:
+        assert hass.states.get(days).state == "3"
+    else:
+        assert days is None
     hardness = sensor_id(hass, "water_hardness")
     if metered:
         assert hass.states.get(hardness).state == "21"
         assert float(hass.states.get(sensor_id(hass, "soft_water_remaining")).state) == (456 if clack else 45678)
     else:
-        assert hardness is None or hass.states.get(hardness).state == "unavailable"
+        assert hardness is None
+        assert sensor_id(hass, "soft_water_remaining") is None
     presence = er.async_get(hass).async_get_entity_id("binary_sensor", DOMAIN, "valve-a")
     attributes = hass.states.get(presence).attributes
     assert attributes["valve_type"] == expected_type
@@ -79,30 +90,47 @@ async def test_confirmed_variant_survives_advertisements_and_partial_packet_upda
     valve.dashboards.append(frames({"dwu": 12345, "dwh": 24}))
     await clock.run(connection.async_poll())
     assert b'{"gbre":1}' not in valve.packet_requests
-    battery = sensor_id(hass, "battery")
     hardness = sensor_id(hass, "water_hardness")
-    published = []
-    # Record on the event loop so a delayed executor callback cannot hide
-    # an incorrect availability transition from the assertions below.
-    @callback
-    def record_battery_change(event):
-        if event.data["entity_id"] == battery and event.data["new_state"] is not None:
-            published.append(event.data["new_state"].state)
-
-    remove = hass.bus.async_listen(EVENT_STATE_CHANGED, record_battery_change)
     try:
         for observation in ({"payload": EVB034_622}, {"manufacturer_data": {}}):
             bluetooth_io.advertise(**observation)
             await hass.async_block_till_done()
-            assert hass.states.get(battery).state == "unavailable"
+            assert sensor_id(hass, "battery") is None
+            assert sensor_id(hass, "days_until_regeneration") is None
             assert hass.states.get(hardness).state == "24"
         valve.dashboards.append(frames({"dwu": 23456, "dlic": None, "dli": None}))
         await clock.until(lambda: connection.evb034_packet.get("dwu") == 23456)
         assert float(hass.states.get(sensor_id(hass, "water_usage_today")).state) == 234.56
-        assert all(value == "unavailable" for value in published)
+        assert sensor_id(hass, "battery") is None
+        assert sensor_id(hass, "days_until_regeneration") is None
     finally:
-        remove()
         await clock.run(connection.async_set_persistent_connection_enabled(False))
+
+
+async def test_non_metered_type_waits_for_twin_identity_before_registering_countdown(
+    hass, entry_factory, runtime_factory, bluetooth_io, transport, clock,
+):
+    _, connection, valve = await setup_readings(
+        hass, entry_factory, runtime_factory, bluetooth_io, transport,
+        valve_type=4, dli=None,
+    )
+    valve.dashboards.append(frames({"dwu": 12300, "dcdo": 3}))
+    await clock.run(connection.async_poll())
+    assert float(hass.states.get(sensor_id(hass, "water_usage_today")).state) == 123
+    # The program code by itself looks like a filter. A twin uses metered rows.
+    assert sensor_id(hass, "days_until_regeneration") is None
+    assert sensor_id(hass, "soft_water_remaining") is None
+
+    await clock.advance(31)
+    valve.identification_packets.append(frames({
+        "dlf": 622, "dlc": 24, "as": 1, "dlvt": 4, "dli": 1, "dlic": 0, "gbre": 1,
+    }))
+    valve.dashboards.append(frames({"dtgr": 82300, "dwh": 26}))
+    await clock.run(connection.async_poll())
+    await hass.async_block_till_done()
+    assert hass.states.get(sensor_id(hass, "soft_water_remaining")).state == "823"
+    assert hass.states.get(sensor_id(hass, "water_hardness")).state == "26"
+    assert sensor_id(hass, "days_until_regeneration") is None
 
 
 async def test_variant_change_publishes_availability_without_replacing_entities(
@@ -114,13 +142,14 @@ async def test_variant_change_publishes_availability_without_replacing_entities(
                             frames({"dlic": 1, "dlvt": 2, "dcdo": 4, "dwu": 1200})])
     await clock.run(connection.async_poll())
     identifiers = {suffix: sensor_id(hass, suffix) for suffix in
-                   ("battery", "water_hardness", "soft_water_remaining", "days_until_regeneration")}
+                   ("battery", "water_hardness", "soft_water_remaining")}
+    assert sensor_id(hass, "days_until_regeneration") is None
     assert hass.states.get(identifiers["battery"]).state == "100"
-    await clock.until(lambda: connection.evb034_packet.get("dlic") == 1)
+    await clock.until(lambda: (days := sensor_id(hass, "days_until_regeneration")) is not None
+                      and (state := hass.states.get(days)) is not None and state.state == "4")
     assert hass.states.get(identifiers["battery"]).state == "unavailable"
     assert hass.states.get(identifiers["water_hardness"]).state == "unavailable"
     assert hass.states.get(identifiers["soft_water_remaining"]).state == "unavailable"
-    assert hass.states.get(identifiers["days_until_regeneration"]).state == "4"
     assert {suffix: sensor_id(hass, suffix) for suffix in identifiers} == identifiers
     await clock.run(connection.async_set_persistent_connection_enabled(False))
 
@@ -157,7 +186,7 @@ async def test_unusable_variant_update_cannot_erase_confirmed_clack_support(
     await clock.run(connection.async_poll())
     await clock.until(lambda: connection.evb034_packet.get("dwu") == 45600)
     assert float(hass.states.get(sensor_id(hass, "water_usage_today")).state) == 456
-    assert hass.states.get(sensor_id(hass, "battery")).state == "unavailable"
+    assert sensor_id(hass, "battery") is None
     await clock.run(connection.async_set_persistent_connection_enabled(False))
 
 
@@ -190,7 +219,7 @@ async def test_missing_variant_on_reconnect_keeps_confirmed_clack_conversion_and
     valve.dashboards.append(frames({"dwu": 45678}))
     await clock.run(connection.async_poll())
     assert float(hass.states.get(sensor_id(hass, "water_usage_today")).state) == 456.78
-    assert hass.states.get(sensor_id(hass, "battery")).state == "unavailable"
+    assert sensor_id(hass, "battery") is None
     assert b'{"gbre":1}' not in valve.packet_requests
 
 
@@ -221,7 +250,11 @@ async def test_metadata_received_during_authentication_controls_battery_sampling
     assert connection.last_success is not None
     assert valve.packet_requests == ([] if clack else [b'{"gbre":1}'])
     assert float(hass.states.get(sensor_id(hass, "water_usage_today")).state) == (123.45 if clack else 12345)
-    assert hass.states.get(sensor_id(hass, "battery")).state == ("unavailable" if clack else "100")
+    battery = sensor_id(hass, "battery")
+    if clack:
+        assert battery is None
+    else:
+        assert hass.states.get(battery).state == "100"
     presence = er.async_get(hass).async_get_entity_id("binary_sensor", DOMAIN, "valve-a")
     assert hass.states.get(presence).attributes["firmware_version"] == ("L6.08" if clack else "C6.08")
 

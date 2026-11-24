@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
 
 from homeassistant.components.sensor import (
     SensorDeviceClass,
@@ -33,8 +32,8 @@ from .const import (
 from .connection import ValveConnection, ValveConnectionManager
 from .cycle_entity import ValveCurrentCycleSensor, ValveCycleTimeSensor, async_add_cycle_entities
 from .discovery import ValveDiscoveryChange, ValveDiscoveryManager
-from .entity import ChandlerValveEntity, advertisement_is_clack_valve
-from .models import ValveAdvertisement, ValveDashboardData
+from .entity import ChandlerValveEntity
+from .models import ValveAdvertisement, ValveCapabilities, ValveDashboardData
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -70,7 +69,7 @@ class ValveDashboardSensor(ChandlerValveEntity, SensorEntity):
         self._attr_unique_id = f"{advertisement.address}_{unique_id_suffix}"
         self._freshness_key = unique_id_suffix
         self._connection = connection
-        self._bluetooth_available = True
+        self._bluetooth_available = connection.available
         self._remove_dashboard_listener: CALLBACK_TYPE | None = None
         self._remove_capability_listener: CALLBACK_TYPE | None = None
         self._update_from_dashboard(connection.dashboard_data, write_state=False)
@@ -115,14 +114,19 @@ class ValveDashboardSensor(ChandlerValveEntity, SensorEntity):
             self._remove_capability_listener()
             self._remove_capability_listener = None
 
-    def _is_supported(self) -> bool:
-        """Match setupValveOptions: common Dashboard rows have no firmware gate."""
+    @classmethod
+    def supports(cls, capabilities: ValveCapabilities) -> bool:
+        """Return whether confirmed capabilities permit this Dashboard row.
+
+        Common rows apply even before identification. This check is independent
+        of Bluetooth reachability and reading freshness.
+        """
 
         return True
 
     def _update_availability(self) -> None:
         self._attr_available = (
-            self._bluetooth_available and self._is_supported()
+            self._bluetooth_available and self.supports(self._connection.entity_capabilities)
             and self._connection.reading_is_current(self._freshness_key)
         )
 
@@ -191,10 +195,10 @@ class ValveWaterHardnessSensor(ValveDashboardSensor):
     _attr_native_unit_of_measurement = WATER_HARDNESS_GRAINS_PER_GALLON
     _attr_state_class = SensorStateClass.MEASUREMENT
 
-    def _is_supported(self) -> bool:
-        return super()._is_supported() and (
-            self._connection.entity_capabilities.is_metered_softener is not False
-        )
+    @classmethod
+    def supports(cls, capabilities: ValveCapabilities) -> bool:
+        """Require a confirmed metered softener or twin."""
+        return capabilities.is_metered_softener is True
 
     def __init__(
         self, advertisement: ValveAdvertisement, connection: ValveConnection
@@ -263,11 +267,10 @@ class ValveBatteryCapacitySensor(ValveDashboardSensor):
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_device_class = SensorDeviceClass.BATTERY
 
-    def _is_supported(self) -> bool:
-        clack = self._connection.entity_capabilities.is_clack_valve
-        if clack is None:
-            clack = advertisement_is_clack_valve(self._advertisement)
-        return super()._is_supported() and not clack
+    @classmethod
+    def supports(cls, capabilities: ValveCapabilities) -> bool:
+        """Require a confirmed non-Clack controller."""
+        return capabilities.is_clack_valve is False
 
     def __init__(
         self, advertisement: ValveAdvertisement, connection: ValveConnection
@@ -293,10 +296,10 @@ class ValveSoftWaterRemainingSensor(ValveDashboardSensor):
     _attr_native_unit_of_measurement = UnitOfVolume.GALLONS
     _attr_state_class = SensorStateClass.MEASUREMENT
 
-    def _is_supported(self) -> bool:
-        return super()._is_supported() and (
-            self._connection.entity_capabilities.is_metered_softener is not False
-        )
+    @classmethod
+    def supports(cls, capabilities: ValveCapabilities) -> bool:
+        """Require a confirmed metered softener or twin."""
+        return capabilities.is_metered_softener is True
 
     def __init__(
         self, advertisement: ValveAdvertisement, connection: ValveConnection
@@ -321,10 +324,10 @@ class ValveDaysUntilRegenerationSensor(ValveDashboardSensor):
     _attr_native_unit_of_measurement = UnitOfTime.DAYS
     _attr_state_class = SensorStateClass.MEASUREMENT
 
-    def _is_supported(self) -> bool:
-        return super()._is_supported() and (
-            self._connection.entity_capabilities.is_metered_softener is not True
-        )
+    @classmethod
+    def supports(cls, capabilities: ValveCapabilities) -> bool:
+        """Require a confirmed non-metered, non-twin program."""
+        return capabilities.is_metered_softener is False
 
     def __init__(
         self, advertisement: ValveAdvertisement, connection: ValveConnection
@@ -337,8 +340,8 @@ class ValveDaysUntilRegenerationSensor(ValveDashboardSensor):
 
     @property
     def name(self) -> str:
-        """Name the countdown for the advertised program, defaulting to backwash."""
-        if self._advertisement.valve_type == "TimeClockSoftener":
+        """Name the countdown for the confirmed time-clock or backwash program."""
+        if self._connection.entity_capabilities.valve_type == "TimeClockSoftener":
             return "Days until regeneration"
         return "Days until backwash"
 
@@ -413,189 +416,57 @@ async def async_setup_entry(
     discovery_manager: ValveDiscoveryManager = entry_data[DATA_DISCOVERY_MANAGER]
     connection_manager: ValveConnectionManager = entry_data[DATA_CONNECTION_MANAGER]
 
-    flow_entities: dict[str, ValvePresentFlowSensor] = {}
-    hardness_entities: dict[str, ValveWaterHardnessSensor] = {}
-    time_entities: dict[str, ValveTimeOfDaySensor] = {}
-    battery_entities: dict[str, ValveBatteryCapacitySensor] = {}
-    soft_water_entities: dict[str, ValveSoftWaterRemainingSensor] = {}
-    days_entities: dict[str, ValveDaysUntilRegenerationSensor] = {}
-    usage_entities: dict[str, ValveWaterUsageTodaySensor] = {}
-    peak_entities: dict[str, ValvePeakFlowTodaySensor] = {}
-
-    def _ensure_dashboard_entity(
-        advertisement: ValveAdvertisement,
-        entity_map: dict[str, ValveDashboardSensor],
-        *,
-        predicate: Callable[[ValveAdvertisement], bool] | None = None,
-        factory: Callable[[ValveAdvertisement, ValveConnection], ValveDashboardSensor],
-        debug_description: str,
-    ) -> tuple[ValveDashboardSensor | None, list[ValveDashboardSensor]]:
-        entity = entity_map.get(advertisement.address)
-        new_entities: list[ValveDashboardSensor] = []
-
-        if entity is None:
-            if predicate is not None and not predicate(advertisement):
-                return None, new_entities
-
-            connection = connection_manager.get_connection(advertisement.address)
-            if connection is None:
-                _LOGGER.debug(
-                    "Delaying %s sensor creation for %s; connection not ready",
-                    debug_description,
-                    advertisement.address,
-                )
-                return None, new_entities
-
-            entity = factory(advertisement, connection)
-            entity.async_set_via_device_id(entry_data[DATA_DISCOVERY_DEVICE_ID])
-            entity_map[advertisement.address] = entity
-            new_entities.append(entity)
-
-        return entity, new_entities
-
-    def _ensure_flow_entity(
-        advertisement: ValveAdvertisement,
-    ) -> tuple[ValveDashboardSensor | None, list[ValveDashboardSensor]]:
-        return _ensure_dashboard_entity(
-            advertisement,
-            flow_entities,
-            factory=lambda adv, conn: ValvePresentFlowSensor(adv, conn),
-            debug_description="present flow",
-        )
-
-    def _ensure_hardness_entity(
-        advertisement: ValveAdvertisement,
-    ) -> tuple[ValveDashboardSensor | None, list[ValveDashboardSensor]]:
-        return _ensure_dashboard_entity(
-            advertisement,
-            hardness_entities,
-            predicate=lambda adv: adv.is_metered_softener,
-            factory=lambda adv, conn: ValveWaterHardnessSensor(adv, conn),
-            debug_description="water hardness",
-        )
-
-    def _ensure_time_entity(
-        advertisement: ValveAdvertisement,
-    ) -> tuple[ValveDashboardSensor | None, list[ValveDashboardSensor]]:
-        return _ensure_dashboard_entity(
-            advertisement,
-            time_entities,
-            factory=lambda adv, conn: ValveTimeOfDaySensor(adv, conn),
-            debug_description="time of day",
-        )
-
-    def _ensure_battery_entity(
-        advertisement: ValveAdvertisement,
-    ) -> tuple[ValveDashboardSensor | None, list[ValveDashboardSensor]]:
-        return _ensure_dashboard_entity(
-            advertisement,
-            battery_entities,
-            predicate=lambda adv: not advertisement_is_clack_valve(adv),
-            factory=lambda adv, conn: ValveBatteryCapacitySensor(adv, conn),
-            debug_description="battery",
-        )
-
-    def _ensure_soft_water_entity(
-        advertisement: ValveAdvertisement,
-    ) -> tuple[ValveDashboardSensor | None, list[ValveDashboardSensor]]:
-        return _ensure_dashboard_entity(
-            advertisement,
-            soft_water_entities,
-            predicate=lambda adv: adv.is_metered_softener,
-            factory=lambda adv, conn: ValveSoftWaterRemainingSensor(adv, conn),
-            debug_description="soft water remaining",
-        )
-
-    def _ensure_days_entity(
-        advertisement: ValveAdvertisement,
-    ) -> tuple[ValveDashboardSensor | None, list[ValveDashboardSensor]]:
-        return _ensure_dashboard_entity(
-            advertisement,
-            days_entities,
-            predicate=lambda adv: not adv.is_metered_softener,
-            factory=lambda adv, conn: ValveDaysUntilRegenerationSensor(adv, conn),
-            debug_description="days until regeneration",
-        )
-
-    def _ensure_usage_entity(
-        advertisement: ValveAdvertisement,
-    ) -> tuple[ValveDashboardSensor | None, list[ValveDashboardSensor]]:
-        return _ensure_dashboard_entity(
-            advertisement,
-            usage_entities,
-            factory=lambda adv, conn: ValveWaterUsageTodaySensor(adv, conn),
-            debug_description="water usage today",
-        )
-
-    def _ensure_peak_entity(
-        advertisement: ValveAdvertisement,
-    ) -> tuple[ValveDashboardSensor | None, list[ValveDashboardSensor]]:
-        return _ensure_dashboard_entity(
-            advertisement,
-            peak_entities,
-            factory=lambda adv, conn: ValvePeakFlowTodaySensor(adv, conn),
-            debug_description="peak flow today",
-        )
-
-    EnsureCallback = Callable[
-        [ValveAdvertisement],
-        tuple[ValveDashboardSensor | None, list[ValveDashboardSensor]],
-    ]
-
-    ensure_callbacks: tuple[EnsureCallback, ...] = (
-        _ensure_flow_entity,
-        _ensure_hardness_entity,
-        _ensure_time_entity,
-        _ensure_battery_entity,
-        _ensure_soft_water_entity,
-        _ensure_days_entity,
-        _ensure_usage_entity,
-        _ensure_peak_entity,
+    sensor_types = (
+        ValvePresentFlowSensor,
+        ValveWaterHardnessSensor,
+        ValveTimeOfDaySensor,
+        ValveBatteryCapacitySensor,
+        ValveSoftWaterRemainingSensor,
+        ValveDaysUntilRegenerationSensor,
+        ValveWaterUsageTodaySensor,
+        ValvePeakFlowTodaySensor,
     )
-
-    initial_entities: list[SensorEntity] = []
-    for advertisement in discovery_manager.devices.values():
-        for ensure_callback in ensure_callbacks:
-            _, created = ensure_callback(advertisement)
-            initial_entities.extend(created)
-
-    if initial_entities:
-        async_add_entities(initial_entities)
-
-    entity_maps = (
-        flow_entities,
-        hardness_entities,
-        time_entities,
-        battery_entities,
-        soft_water_entities,
-        days_entities,
-        usage_entities,
-        peak_entities,
-    )
+    valves: dict[str, dict[type[ValveDashboardSensor], ValveDashboardSensor]] = {}
 
     @callback
     def _handle_discovery(
-        advertisement: ValveAdvertisement, change: ValveDiscoveryChange
+        advertisement: ValveAdvertisement,
+        change: ValveDiscoveryChange = ValveDiscoveryChange.AVAILABLE,
     ) -> None:
+        address = advertisement.address
+        if (sensors := valves.get(address)) is not None:
+            for sensor in sensors.values():
+                sensor.async_handle_bluetooth_update(advertisement, change)
+            return
         if change is ValveDiscoveryChange.UNAVAILABLE:
-            for entity_map in entity_maps:
-                entity = entity_map.get(advertisement.address)
-                if entity is not None:
-                    entity.async_handle_bluetooth_update(advertisement, change)
             return
 
-        results = [ensure_callback(advertisement) for ensure_callback in ensure_callbacks]
+        connection = connection_manager.get_connection(address)
+        if connection is None:
+            _LOGGER.debug("Delaying Dashboard sensors for %s; connection not ready", address)
+            return
+        sensors = valves[address] = {}
 
-        new_entities: list[SensorEntity] = []
-        for _, created in results:
-            new_entities.extend(created)
+        @callback
+        def _register_supported() -> None:
+            latest = connection.latest_advertisement
+            if latest is None:
+                return
+            capabilities = connection.entity_capabilities
+            new_entities: list[ValveDashboardSensor] = []
+            for sensor_type in sensor_types:
+                if sensor_type in sensors or not sensor_type.supports(capabilities):
+                    continue
+                entity = sensor_type(latest, connection)
+                entity.async_set_via_device_id(entry_data[DATA_DISCOVERY_DEVICE_ID])
+                sensors[sensor_type] = entity
+                new_entities.append(entity)
+            if new_entities:
+                async_add_entities(new_entities)
 
-        if new_entities:
-            async_add_entities(new_entities)
+        entry.async_on_unload(connection.add_capability_listener(_register_supported))
+        _register_supported()
 
-        for entity, _ in results:
-            if entity is not None:
-                entity.async_handle_bluetooth_update(advertisement, change)
-
-    remove_listener = discovery_manager.async_add_listener(_handle_discovery)
-    entry.async_on_unload(remove_listener)
+    for advertisement in discovery_manager.devices.values():
+        _handle_discovery(advertisement)
+    entry.async_on_unload(discovery_manager.async_add_listener(_handle_discovery))

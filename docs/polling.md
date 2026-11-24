@@ -269,8 +269,8 @@ loss of session reading activity, not every individual producer failure.
   publish the current snapshot and availability together; ordinary updates
   retain the configured publication interval. Republishing retained values
   cannot manufacture a new receipt time or revive an expired baseline.
-- Eligibility affects availability, not entity creation or registry enablement.
-  Existing firmware/type/Clack restrictions still apply.
+- The session baseline governs reading availability. Valve capabilities
+  determine which entities can be registered independently of that baseline.
 
 The reviewed APK establishes delta merging and null handling, not guaranteed
 per-field report intervals or change-only producer health. These firmware

@@ -43,6 +43,13 @@ have expired or never-received readings. See [Polling and refreshing
 readings](docs/polling.md) for interval settings, manual refresh, custom
 automations, expiration, and recovery behavior.
 
+Type-specific Dashboard sensors appear once Bluetooth identification confirms
+support. Metered softeners and twins get **Water hardness** and **Soft water
+remaining**. Other recognized programs get the backwash or regeneration
+countdown. The **Battery** sensor requires a non-Clack controller. Existing
+registry entries retain their IDs and settings. Unsupported readings from those
+entries are unavailable.
+
 The **Time of day** sensor is disabled by default when first registered to avoid
 frequent clock updates in Activity and history. Enable it in the entity settings
 if you want to display the valve's clock. Existing entities keep their current

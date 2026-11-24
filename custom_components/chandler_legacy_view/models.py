@@ -35,13 +35,17 @@ class ValveCapabilities:
 
     @property
     def is_metered_softener(self) -> bool | None:
-        """Distinguish an unresolved valve type from a confirmed non-metered valve."""
+        """Return whether the program uses metered rows, or None if unresolved.
 
-        if self.is_twin_valve:
+        Metered programs and all twins use metered rows. Other programs use
+        the countdown once the valve is known to be non-twin.
+        """
+
+        if self.is_twin_valve is True or self.valve_type in _METERED_SOFTENER_VALVE_TYPES:
             return True
-        if self.valve_type is None:
-            return None
-        return self.valve_type in _METERED_SOFTENER_VALVE_TYPES
+        if self.valve_type is not None and self.is_twin_valve is False:
+            return False
+        return None
 
 
 @dataclass(slots=True)
@@ -88,19 +92,6 @@ class ValveAdvertisement:
     authentication_required: bool | None = None
     is_clack_valve: bool | None = None
     clack_firmware_version: str | None = None
-
-    @property
-    def is_metered_softener(self) -> bool:
-        """Return ``True`` if the advertisement describes a metered softener valve."""
-
-        if self.is_twin_valve:
-            return True
-
-        valve_type = self.valve_type
-        if valve_type is None:
-            return False
-
-        return valve_type in _METERED_SOFTENER_VALVE_TYPES
 
 
 @dataclass(slots=True)

@@ -103,8 +103,10 @@ startup, preserving the address-based HA device and entity identities.
 ## Clack and EBX044 variants
 
 `CsMainCoreActivity` copies `dlIsClackValve`, `dlIsTwinValve` and the mapped
-valve type into the Dashboard model after connecting. Confirmed `dlic` and
-`dli` therefore govern availability, rather than the discovery name alone.
+valve type into the Dashboard model after connecting. The integration uses
+confirmed `dlic` and `dli` from packet identity to register variant-specific
+Dashboard sensors. For example, a raw type code of 4 can be a backwashing
+filter or a Clack metered softener.
 The packet flag also controls `CsBlePacket$Companion.getFloatDivisor` and
 `CsBlePacket.getFullTimeString`: Clack always uses hundredths for usage and
 remaining volume and a 24-hour clock. The battery row and battery-sampling

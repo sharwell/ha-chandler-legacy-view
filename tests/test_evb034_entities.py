@@ -60,7 +60,7 @@ async def test_existing_entities_match_field_specific_conversion_boundaries(
         assert float(hass.states.get(sensor_id(hass, suffix)).state) == value
     assert hass.states.get(sensor_id(hass, "present_flow")).attributes["unit_of_measurement"] == "gal/min"
     assert hass.states.get(sensor_id(hass, "water_usage_today")).attributes["unit_of_measurement"] == "gal"
-    assert hass.states.get(sensor_id(hass, "days_until_regeneration")).state == "unavailable"
+    assert sensor_id(hass, "days_until_regeneration") is None
     published = dt_util.as_local(datetime.fromisoformat(hass.states.get(sensor_id(hass, "time_of_day")).state))
     assert (published.hour, published.minute) == (23, 37)
 
@@ -74,8 +74,8 @@ async def test_non_metered_days_uses_current_countdown_instead_of_configured_fre
     valve.dashboards.append(frames({"dcdo": 3, "ddo": 19, "dwu": 12500}))
     await clock.run(connection.async_poll())
     assert hass.states.get(sensor_id(hass, "days_until_regeneration")).state == "3"
-    hardness = sensor_id(hass, "water_hardness")
-    assert hardness is None or hass.states.get(hardness).state == "unavailable"
+    assert sensor_id(hass, "water_hardness") is None
+    assert sensor_id(hass, "soft_water_remaining") is None
 
 
 async def test_partial_startup_learns_identity_and_keeps_unseen_fields_unavailable(

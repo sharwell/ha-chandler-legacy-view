@@ -1,4 +1,4 @@
-"""APK display conditions govern availability without changing entity creation.
+"""APK display conditions govern creation and availability of Dashboard rows.
 
 Water System 6.18.2: CsDashboardViewModel.setupValveOptions(IZZZ...)
 adds clock, flow, usage, and peak flow without firmware gates. It excludes
@@ -21,6 +21,7 @@ from packets import (
     LEGACY_310,
     MODERN_422,
     TWIN_122,
+    dashboard_frames,
     device_list_frame,
 )
 
@@ -58,13 +59,13 @@ def sensor_ids(hass):
 
 
 async def existing_dashboard_entities(hass, runtime_factory, bluetooth_io):
-    """Let unchanged creation rules register both days and metered-only sensors."""
+    """Register both sets of sensors by confirming each program in turn."""
 
     entry = await runtime_factory()
     er.async_get(hass).async_get_or_create(
         "sensor", DOMAIN, "valve-a_time_of_day", config_entry=entry, disabled_by=None
     )
-    bluetooth_io.advertise(manufacturer_data={})
+    advertise(bluetooth_io, valve_type=4)
     await hass.async_block_till_done()
     advertise(bluetooth_io)
     await hass.async_block_till_done()
@@ -124,17 +125,91 @@ async def test_existing_entities_follow_apk_display_conditions(
     assert sensor_ids(hass) == identifiers
 
 
-async def test_partial_startup_keeps_unknown_support_and_creation_unchanged(
+@pytest.mark.parametrize("valve_type,expected", [
+    (1, {"water_hardness", "soft_water_remaining"}),
+    (4, {"days_until_regeneration"}),
+])
+async def test_partial_startup_waits_for_a_complete_advertisement_to_create_program_sensors(
     hass, runtime_factory, bluetooth_io,
+    valve_type, expected,
 ):
     await runtime_factory()
     bluetooth_io.advertise(manufacturer_data={})
     await hass.async_block_till_done()
     registry = er.async_get(hass)
-    days = registry.async_get_entity_id("sensor", DOMAIN, "valve-a_days_until_regeneration")
-    assert hass.states.get(days).state == "unknown"
-    assert registry.async_get_entity_id("sensor", DOMAIN, "valve-a_water_hardness") is None
-    assert registry.async_get_entity_id("sensor", DOMAIN, "valve-a_soft_water_remaining") is None
+    conditional = {
+        "battery", "water_hardness", "soft_water_remaining", "days_until_regeneration",
+    }
+    assert registry.async_get_entity_id("sensor", DOMAIN, "valve-a_water_usage_today")
+    assert all(registry.async_get_entity_id("sensor", DOMAIN, f"valve-a_{suffix}") is None
+               for suffix in conditional)
+    advertise(bluetooth_io, valve_type=valve_type)
+    await hass.async_block_till_done()
+    registered = {
+        suffix for suffix in conditional
+        if registry.async_get_entity_id("sensor", DOMAIN, f"valve-a_{suffix}")
+    }
+    assert registered == expected | {"battery"}
+
+
+@pytest.mark.parametrize("name,valve_type,expected", [
+    ("CS_Meter_Soft", 0, {}),
+    ("CS_Meter_Soft", 1, {"water_hardness": "25", "soft_water_remaining": "874"}),
+    ("CS_TC_Soft", 2, {"days_until_regeneration": "3"}),
+    ("CS_BW_Filter", 4, {"days_until_regeneration": "3"}),
+    ("CL_04", 4, {"water_hardness": "25", "soft_water_remaining": "874"}),
+])
+async def test_device_list_creates_only_the_confirmed_program_sensors(
+    hass, runtime_factory, bluetooth_io, transport, clock, name, valve_type, expected,
+):
+    entry = await runtime_factory()
+    bluetooth_io.advertise(name=name, manufacturer_data={})
+    await hass.async_block_till_done()
+    registry = er.async_get(hass)
+    valve = transport.valve()
+    response = bytearray(device_list_frame(status=128, firmware=422))
+    response[3] = valve_type
+    valve.device_lists.append([bytes(response)])
+    first, second, *rest = dashboard_frames(gallons=123)
+    first, second = bytearray(first), bytearray(second)
+    first[9:11] = b"\x03\x6a"
+    first[15] = 25
+    second[4] = 3
+    valve.dashboards.append([bytes(first), bytes(second), *rest])
+
+    await clock.run(connection(hass, entry).async_poll())
+    await hass.async_block_till_done()
+    for suffix in ("water_hardness", "soft_water_remaining", "days_until_regeneration"):
+        entity_id = registry.async_get_entity_id("sensor", DOMAIN, f"valve-a_{suffix}")
+        if suffix in expected:
+            assert hass.states.get(entity_id).state == expected[suffix]
+        else:
+            assert entity_id is None
+    if valve_type == 2:
+        days = registry.async_get_entity_id("sensor", DOMAIN, "valve-a_days_until_regeneration")
+        assert registry.async_get(days).original_name == "Days until regeneration"
+
+
+async def test_unsupported_legacy_countdown_preserves_the_saved_id_and_settings(
+    hass, entry_factory, runtime_factory, bluetooth_io,
+):
+    entry = entry_factory()
+    registry = er.async_get(hass)
+    old = registry.async_get_or_create(
+        "sensor", DOMAIN, "valve-a_days_until_regeneration",
+        config_entry=entry, suggested_object_id="saved_countdown",
+        disabled_by=er.RegistryEntryDisabler.USER,
+    )
+    registry.async_update_entity(old.entity_id, name="Saved countdown")
+    await runtime_factory(entry=entry)
+    advertise(bluetooth_io)
+    await hass.async_block_till_done()
+
+    saved = registry.async_get("sensor.saved_countdown")
+    assert saved.unique_id == old.unique_id
+    assert saved.name == "Saved countdown"
+    assert saved.disabled_by is er.RegistryEntryDisabler.USER
+    assert hass.states.get(saved.entity_id) is None
 
 
 async def test_device_list_support_is_published_before_dashboard_arrives(
