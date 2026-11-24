@@ -28,6 +28,7 @@ class ValvePersistentConnectionSwitch(ChandlerValveEntity, SwitchEntity):
     """Allow the user to request a persistent BLE connection to a valve."""
 
     _attr_entity_category = EntityCategory.CONFIG
+    _attr_name = "Persistent connection"
 
     def __init__(
         self, advertisement: ValveAdvertisement, connection: ValveConnection
@@ -35,7 +36,6 @@ class ValvePersistentConnectionSwitch(ChandlerValveEntity, SwitchEntity):
         super().__init__(advertisement)
         self._connection = connection
         self._attr_unique_id = f"{advertisement.address}_persistent_connection"
-        self._attr_name = f"{self._attr_name} Persistent Connection"
         self._attr_available = True
         self._attr_is_on = connection.persistent_connection_enabled
 
@@ -65,14 +65,6 @@ class ValvePersistentConnectionSwitch(ChandlerValveEntity, SwitchEntity):
         if self.hass is not None:
             self.async_write_ha_state()
 
-    def async_update_from_advertisement(
-        self, advertisement: ValveAdvertisement
-    ) -> None:
-        """Store the latest advertisement details for the valve."""
-
-        super().async_update_from_advertisement(advertisement)
-        self._attr_name = f"{self._attr_name} Persistent Connection"
-
     async def async_turn_on(self, **kwargs) -> None:
         """Enable the persistent connection preference."""
 
@@ -96,6 +88,7 @@ class ValveAuthenticationLockoutSwitch(ChandlerValveEntity, SwitchEntity):
     """Represent the authentication lockout state for a valve."""
 
     _attr_entity_category = EntityCategory.CONFIG
+    _attr_name = "Authentication lockout"
 
     def __init__(
         self, advertisement: ValveAdvertisement, connection: ValveConnection
@@ -103,7 +96,6 @@ class ValveAuthenticationLockoutSwitch(ChandlerValveEntity, SwitchEntity):
         super().__init__(advertisement)
         self._connection = connection
         self._attr_unique_id = f"{advertisement.address}_authentication_lockout"
-        self._attr_name = f"{self._attr_name} Authentication Lockout"
         self._attr_available = (
             advertisement.authentication_required is True or advertisement.model == "Evb034"
         )
@@ -128,14 +120,6 @@ class ValveAuthenticationLockoutSwitch(ChandlerValveEntity, SwitchEntity):
 
         if self.hass is not None:
             self.async_write_ha_state()
-
-    def async_update_from_advertisement(
-        self, advertisement: ValveAdvertisement
-    ) -> None:
-        """Store the latest advertisement details for the valve."""
-
-        super().async_update_from_advertisement(advertisement)
-        self._attr_name = f"{self._attr_name} Authentication Lockout"
 
     async def async_will_remove_from_hass(self) -> None:
         """Clean up callbacks before the entity is removed."""
@@ -174,12 +158,12 @@ class ValveDisplayOffSwitch(ChandlerValveEntity, SwitchEntity):
     """Turn the valve's display-off setting on or off with confirmed state."""
 
     _attr_entity_category = EntityCategory.CONFIG
+    _attr_name = "Display off"
 
     def __init__(self, advertisement: ValveAdvertisement, connection: ValveConnection) -> None:
         super().__init__(advertisement)
         self._connection = connection
         self._attr_unique_id = f"{advertisement.address}_display_off"
-        self._attr_name = f"{self._attr_name} Display Off"
 
     @property
     def is_on(self) -> bool | None:
@@ -213,7 +197,6 @@ class ValveDisplayOffSwitch(ChandlerValveEntity, SwitchEntity):
         self, advertisement: ValveAdvertisement, change: ValveDiscoveryChange,
     ) -> None:
         self.async_update_from_advertisement(advertisement)
-        self._attr_name = f"{self._attr_name} Display Off"
         self.async_write_ha_state()
 
     async def async_turn_on(self, **kwargs) -> None:

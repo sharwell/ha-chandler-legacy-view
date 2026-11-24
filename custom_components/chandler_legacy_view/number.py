@@ -35,6 +35,7 @@ class ValvePersistentPollIntervalNumber(ChandlerValveEntity, NumberEntity):
     """
 
     _attr_entity_category = EntityCategory.CONFIG
+    _attr_name = "Persistent poll interval"
     _attr_native_unit_of_measurement = UnitOfTime.SECONDS
     _attr_native_min_value = MIN_PERSISTENT_POLL_INTERVAL_SECONDS
     _attr_native_max_value = MAX_PERSISTENT_POLL_INTERVAL_SECONDS
@@ -46,7 +47,6 @@ class ValvePersistentPollIntervalNumber(ChandlerValveEntity, NumberEntity):
         super().__init__(advertisement)
         self._connection = connection
         self._attr_unique_id = f"{advertisement.address}_persistent_poll_interval"
-        self._attr_name = f"{self._attr_name} Persistent Poll Interval"
         self._attr_available = True
         self._attr_native_value = connection.persistent_poll_interval
 
@@ -74,14 +74,6 @@ class ValvePersistentPollIntervalNumber(ChandlerValveEntity, NumberEntity):
         self._attr_native_value = self._connection.persistent_poll_interval
         if self.hass is not None:
             self.async_write_ha_state()
-
-    def async_update_from_advertisement(
-        self, advertisement: ValveAdvertisement
-    ) -> None:
-        """Store the latest advertisement details for the valve."""
-
-        super().async_update_from_advertisement(advertisement)
-        self._attr_name = f"{self._attr_name} Persistent Poll Interval"
 
     async def async_set_native_value(self, value: float) -> None:
         """Update the configured persistent polling interval."""

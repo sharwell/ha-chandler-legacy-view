@@ -65,18 +65,14 @@ class ValveDashboardSensor(ChandlerValveEntity, SensorEntity):
         connection: ValveConnection,
         *,
         unique_id_suffix: str,
-        name_suffix: str | None,
     ) -> None:
         super().__init__(advertisement)
-        base_name = self._attr_name
         self._attr_unique_id = f"{advertisement.address}_{unique_id_suffix}"
-        self._name_suffix = name_suffix
         self._freshness_key = unique_id_suffix
         self._connection = connection
         self._bluetooth_available = True
         self._remove_dashboard_listener: CALLBACK_TYPE | None = None
         self._remove_capability_listener: CALLBACK_TYPE | None = None
-        self._attr_name = self._apply_name_suffix(base_name, advertisement)
         self._update_from_dashboard(connection.dashboard_data, write_state=False)
 
     async def async_added_to_hass(self) -> None:
@@ -91,19 +87,6 @@ class ValveDashboardSensor(ChandlerValveEntity, SensorEntity):
             self._handle_capability_update
         )
         self.async_on_remove(self._connection.add_freshness_listener(self._handle_capability_update))
-
-    def _apply_name_suffix(
-        self, base_name: str, advertisement: ValveAdvertisement
-    ) -> str:
-        suffix = self._get_name_suffix(advertisement)
-        if suffix:
-            return f"{base_name} {suffix}"
-        return base_name
-
-    def _get_name_suffix(self, advertisement: ValveAdvertisement) -> str | None:
-        """Return the display suffix for the entity name."""
-
-        return self._name_suffix
 
     @callback
     def async_handle_bluetooth_update(
@@ -120,15 +103,6 @@ class ValveDashboardSensor(ChandlerValveEntity, SensorEntity):
 
         if self.hass is not None:
             self.async_write_ha_state()
-
-    def async_update_from_advertisement(
-        self, advertisement: ValveAdvertisement
-    ) -> None:
-        """Store the most recent advertisement for the valve."""
-
-        super().async_update_from_advertisement(advertisement)
-        base_name = self._attr_name
-        self._attr_name = self._apply_name_suffix(base_name, advertisement)
 
     async def async_will_remove_from_hass(self) -> None:
         """Clean up listeners when the entity is removed."""
@@ -189,6 +163,7 @@ class ValveDashboardSensor(ChandlerValveEntity, SensorEntity):
 class ValvePresentFlowSensor(ValveDashboardSensor):
     """Represent the present flow rate reported by a valve dashboard packet."""
 
+    _attr_name = "Present flow"
     _attr_native_unit_of_measurement = UnitOfVolumeFlowRate.GALLONS_PER_MINUTE
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -199,7 +174,6 @@ class ValvePresentFlowSensor(ValveDashboardSensor):
             advertisement,
             connection,
             unique_id_suffix="present_flow",
-            name_suffix="Present Flow",
         )
 
     def _extract_native_value(
@@ -213,6 +187,7 @@ class ValvePresentFlowSensor(ValveDashboardSensor):
 class ValveWaterHardnessSensor(ValveDashboardSensor):
     """Represent the configured water hardness reported by a valve."""
 
+    _attr_name = "Water hardness"
     _attr_native_unit_of_measurement = WATER_HARDNESS_GRAINS_PER_GALLON
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -228,7 +203,6 @@ class ValveWaterHardnessSensor(ValveDashboardSensor):
             advertisement,
             connection,
             unique_id_suffix="water_hardness",
-            name_suffix="Water Hardness",
         )
 
     def _extract_native_value(
@@ -242,6 +216,7 @@ class ValveWaterHardnessSensor(ValveDashboardSensor):
 class ValveTimeOfDaySensor(ValveDashboardSensor):
     """Represent the current valve time reported by the dashboard."""
 
+    _attr_name = "Time of day"
     _attr_device_class = SensorDeviceClass.TIMESTAMP
     _attr_entity_registry_enabled_default = False
 
@@ -252,7 +227,6 @@ class ValveTimeOfDaySensor(ValveDashboardSensor):
             advertisement,
             connection,
             unique_id_suffix="time_of_day",
-            name_suffix="Time of Day",
         )
 
     def _extract_native_value(
@@ -284,6 +258,7 @@ class ValveTimeOfDaySensor(ValveDashboardSensor):
 class ValveBatteryCapacitySensor(ValveDashboardSensor):
     """Represent the battery capacity reported by a non-Clack valve."""
 
+    _attr_name = "Battery"
     _attr_native_unit_of_measurement = PERCENTAGE
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_device_class = SensorDeviceClass.BATTERY
@@ -301,7 +276,6 @@ class ValveBatteryCapacitySensor(ValveDashboardSensor):
             advertisement,
             connection,
             unique_id_suffix="battery",
-            name_suffix="Battery",
         )
 
     def _extract_native_value(
@@ -315,6 +289,7 @@ class ValveBatteryCapacitySensor(ValveDashboardSensor):
 class ValveSoftWaterRemainingSensor(ValveDashboardSensor):
     """Represent the soft water remaining until regeneration for metered valves."""
 
+    _attr_name = "Soft water remaining"
     _attr_native_unit_of_measurement = UnitOfVolume.GALLONS
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -330,7 +305,6 @@ class ValveSoftWaterRemainingSensor(ValveDashboardSensor):
             advertisement,
             connection,
             unique_id_suffix="soft_water_remaining",
-            name_suffix="Soft Water Remaining",
         )
 
     def _extract_native_value(
@@ -359,13 +333,14 @@ class ValveDaysUntilRegenerationSensor(ValveDashboardSensor):
             advertisement,
             connection,
             unique_id_suffix="days_until_regeneration",
-            name_suffix=None,
         )
 
-    def _get_name_suffix(self, advertisement: ValveAdvertisement) -> str | None:
-        if advertisement.valve_type == "TimeClockSoftener":
-            return "Days Until Regeneration"
-        return "Days Until Backwash"
+    @property
+    def name(self) -> str:
+        """Name the countdown for the advertised program, defaulting to backwash."""
+        if self._advertisement.valve_type == "TimeClockSoftener":
+            return "Days until regeneration"
+        return "Days until backwash"
 
     def _extract_native_value(
         self, dashboard: ValveDashboardData | None
@@ -378,6 +353,7 @@ class ValveDaysUntilRegenerationSensor(ValveDashboardSensor):
 class ValveWaterUsageTodaySensor(ValveDashboardSensor):
     """Represent the total water usage recorded for the current day."""
 
+    _attr_name = "Water usage today"
     _attr_native_unit_of_measurement = UnitOfVolume.GALLONS
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -388,7 +364,6 @@ class ValveWaterUsageTodaySensor(ValveDashboardSensor):
             advertisement,
             connection,
             unique_id_suffix="water_usage_today",
-            name_suffix="Water Usage Today",
         )
 
     def _extract_native_value(
@@ -402,6 +377,7 @@ class ValveWaterUsageTodaySensor(ValveDashboardSensor):
 class ValvePeakFlowTodaySensor(ValveDashboardSensor):
     """Represent the peak flow recorded for the current day."""
 
+    _attr_name = "Peak flow today"
     _attr_native_unit_of_measurement = UnitOfVolumeFlowRate.GALLONS_PER_MINUTE
     _attr_state_class = SensorStateClass.MEASUREMENT
 
@@ -412,7 +388,6 @@ class ValvePeakFlowTodaySensor(ValveDashboardSensor):
             advertisement,
             connection,
             unique_id_suffix="peak_flow_today",
-            name_suffix="Peak Flow Today",
         )
 
     def _extract_native_value(

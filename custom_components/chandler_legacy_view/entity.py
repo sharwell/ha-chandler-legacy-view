@@ -219,7 +219,11 @@ def format_firmware_version(advertisement: ValveAdvertisement) -> str | None:
 
 
 class ChandlerValveEntity(Entity):
-    """Base entity shared by Chandler Legacy valve platforms."""
+    """Base entity shared by Chandler Legacy valve platforms.
+
+    Subclasses supply the entity label. Home Assistant takes the device name
+    separately from ``device_info``.
+    """
 
     _attr_has_entity_name = True
     _attr_should_poll = False
@@ -230,7 +234,6 @@ class ChandlerValveEntity(Entity):
         self._advertisement = advertisement
         self._via_device_id: str | None = None
         self._attr_unique_id = advertisement.address
-        self._attr_name = self._compute_name(advertisement)
 
     @property
     def device_info(self) -> DeviceInfo:
@@ -238,7 +241,7 @@ class ChandlerValveEntity(Entity):
 
         info = DeviceInfo(
             identifiers={(DOMAIN, self._advertisement.address)},
-            name=self._compute_name(self._advertisement),
+            name=friendly_name_from_advertised_name(self._advertisement.name),
             manufacturer=DEFAULT_MANUFACTURER,
             model=self._advertisement.model,
             sw_version=format_firmware_version(self._advertisement),
@@ -256,10 +259,4 @@ class ChandlerValveEntity(Entity):
         """Store the most recent advertisement seen for this valve."""
 
         self._advertisement = advertisement
-        self._attr_name = self._compute_name(advertisement)
-
-    def _compute_name(self, advertisement: ValveAdvertisement) -> str:
-        """Generate a user-friendly name for the valve entity."""
-
-        return friendly_name_from_advertised_name(advertisement.name)
 

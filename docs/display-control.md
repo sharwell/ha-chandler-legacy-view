@@ -1,6 +1,6 @@
 # Display-off configuration
 
-The Display Off configuration switch sets one valve preference. On means the
+The **Display off** configuration switch sets one valve preference. On means the
 display is off; off means the display is on. It does not start regeneration,
 change water controls, or rewrite the other settings carried in status bytes.
 Its identity is the valve address plus `_display_off`, independent of its name.

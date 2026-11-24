@@ -61,7 +61,7 @@ framing is reserved for authenticated configuration writes.
 counter evidence from the current connection. Replies delivered before a
 write cannot count as its credential response.
 
-The Authentication Lockout switch is available on Evb034 because access is
+The **Authentication lockout** switch is available on Evb034 because access is
 reported in packet `as`, independently of the advertisement's status bits.
 Only an explicit credential rejection locks out retries. Missing, malformed
 or unknown authentication replies remain retryable; clearing lockout or

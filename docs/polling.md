@@ -1,6 +1,6 @@
 # Polling and refreshing valve readings
 
-With **Persistent Connection** off, Home Assistant reads a valve every 15
+With **Persistent connection** off, Home Assistant reads a valve every 15
 minutes by default and disconnects between reads. Advertisements still update
 presence and broadcast status; they do not trigger extra reads while the
 readings are current. Startup and recovery can request an earlier read.
@@ -13,8 +13,8 @@ Blank override fields retain their existing values. Current overrides appear
 in the options description. Defaults and overrides survive reloads/restarts;
 editing them recalculates due times from the last validated reading.
 
-Persistent mode retains one connection and uses its separate **Persistent
-Poll Interval**, in seconds (1–300; default 10). Its default and valve overrides
+Persistent mode retains one connection and uses its separate **Persistent poll
+interval**, in seconds (1–300; default 10). Its default and valve overrides
 are also in Configure. The existing interval number remains a working local
 configuration control, including while the valve is unreachable. Writing it
 always saves a valve override. Persistent interval edits apply to the current
@@ -43,7 +43,7 @@ settings after upgrading.
 
 Use **Developer tools → Actions → Home Assistant: Update entity**
 (`homeassistant.update_entity`) and select one enabled valve reading sensor,
-such as Water Usage Today. This refreshes the shared readings for that valve.
+such as **Water usage today**. This refreshes the shared readings for that valve.
 Selecting several sensors for the same valve coalesces into one refresh.
 No refresh button or new interval number is required.
 
@@ -59,12 +59,12 @@ and cleans up the owned work.
 
 ## Custom polling automation
 
-For your own on-demand schedule, keep Persistent Connection **off**. In the
+For your own on-demand schedule, keep **Persistent connection** off. In the
 integration entry's menu, open **System options** and turn **Enable polling
 for changes** off. This suspends the integration's automatic on-demand reads,
 including startup, advertisements, due timers and deferred retries. Manual
 updates still work. The setting does not stop an explicitly enabled persistent
-session; turn off that valve's Persistent Connection switch as well.
+session; turn off that valve's **Persistent connection** switch as well.
 
 Set the expected on-demand interval in Configure to match the custom schedule.
 For example, declare **60 minutes** for hourly polling. This interval remains

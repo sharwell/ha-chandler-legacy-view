@@ -35,6 +35,7 @@ class ValvePresenceBinarySensor(ChandlerValveEntity, BinarySensorEntity):
     """Represent the presence of a water system valve detected via Bluetooth."""
 
     _attr_device_class = BinarySensorDeviceClass.PRESENCE
+    _attr_name = "Presence"
 
     def __init__(self, advertisement: ValveAdvertisement) -> None:
         super().__init__(advertisement)
@@ -130,10 +131,11 @@ class ValvePresenceBinarySensor(ChandlerValveEntity, BinarySensorEntity):
 class ValveBypassBinarySensor(ChandlerValveEntity, BinarySensorEntity):
     """Represent the bypass status reported by a water system valve."""
 
+    _attr_name = "Bypass"
+
     def __init__(self, advertisement: ValveAdvertisement) -> None:
         super().__init__(advertisement)
         self._attr_unique_id = f"{advertisement.address}_bypass"
-        self._attr_name = f"{self._attr_name} Bypass"
         self._attr_available = True
         self._update_from_advertisement(advertisement)
 
@@ -150,7 +152,6 @@ class ValveBypassBinarySensor(ChandlerValveEntity, BinarySensorEntity):
         """Store advertisement details and refresh the current state."""
 
         super().async_update_from_advertisement(advertisement)
-        self._attr_name = f"{self._attr_name} Bypass"
         self._update_from_advertisement(advertisement)
 
     @callback
@@ -181,11 +182,11 @@ class ValveSaltBinarySensor(ChandlerValveEntity, BinarySensorEntity):
     """Represent the salt status reported by a water system valve."""
 
     _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_name = "Low salt"
 
     def __init__(self, advertisement: ValveAdvertisement) -> None:
         super().__init__(advertisement)
         self._attr_unique_id = f"{advertisement.address}_salt"
-        self._attr_name = f"{self._attr_name} Low Salt"
         self._attr_available = True
         self._update_from_advertisement(advertisement)
 
@@ -202,7 +203,6 @@ class ValveSaltBinarySensor(ChandlerValveEntity, BinarySensorEntity):
         """Store advertisement details and refresh the current state."""
 
         super().async_update_from_advertisement(advertisement)
-        self._attr_name = f"{self._attr_name} Low Salt"
         self._update_from_advertisement(advertisement)
 
     @callback
