@@ -106,7 +106,9 @@ startup, preserving the address-based HA device and entity identities.
 valve type into the Dashboard model after connecting. The integration uses
 confirmed `dlic` and `dli` from packet identity to register variant-specific
 Dashboard sensors. For example, a raw type code of 4 can be a backwashing
-filter or a Clack metered softener.
+filter or a Clack metered softener. The integration retains a code learned
+from a packet across reconnects. A complete advertisement can supply a
+missing code, which the integration maps once the controller variant is known.
 The packet flag also controls `CsBlePacket$Companion.getFloatDivisor` and
 `CsBlePacket.getFullTimeString`: Clack always uses hundredths for usage and
 remaining volume and a 24-hour clock. The battery row and battery-sampling

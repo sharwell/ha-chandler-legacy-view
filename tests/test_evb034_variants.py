@@ -133,6 +133,61 @@ async def test_non_metered_type_waits_for_twin_identity_before_registering_count
     assert sensor_id(hass, "days_until_regeneration") is None
 
 
+@pytest.mark.parametrize("advertisement_first", [True, False])
+async def test_confirmed_non_twin_filter_uses_advertised_type_when_packet_omits_it(
+    hass, entry_factory, runtime_factory, bluetooth_io, transport, clock,
+    advertisement_first,
+):
+    _, connection, valve = await setup_readings(
+        hass, entry_factory, runtime_factory, bluetooth_io, transport,
+        advertised_name="CS_BW_Filter", valve_type=None, partial=not advertisement_first,
+    )
+    assert sensor_id(hass, "days_until_regeneration") is None
+
+    valve.dashboards.append(frames({"dcdo": 3, "dwu": 12500}))
+    await clock.run(connection.async_poll())
+    if not advertisement_first:
+        assert sensor_id(hass, "days_until_regeneration") is None
+        bluetooth_io.advertise(name="CS_BW_Filter", payload=EVB034_622)
+    await hass.async_block_till_done()
+
+    countdown = sensor_id(hass, "days_until_regeneration")
+    assert countdown is not None
+    assert hass.states.get(countdown).state == "3"
+
+
+async def test_reconnect_resolves_retained_packet_type_when_clack_flag_arrives(
+    hass, entry_factory, runtime_factory, bluetooth_io, transport, clock,
+):
+    _, connection, valve = await setup_readings(
+        hass, entry_factory, runtime_factory, bluetooth_io, transport,
+        advertised_name="CL_04", valve_type=4, dlic=None, partial=True,
+    )
+    valve.dashboards.append(frames({"dwu": 12300}))
+    await clock.run(connection.async_poll())
+    assert sensor_id(hass, "water_hardness") is None
+    assert sensor_id(hass, "days_until_regeneration") is None
+
+    # The connected code wins even if an advertisement has a different program.
+    advertisement = bytearray(EVB034_622)
+    advertisement[6] = 2
+    bluetooth_io.advertise(name="CL_04", payload=bytes(advertisement))
+    await clock.advance(31)
+    valve.identification_packets.append(frames({
+        "dlf": 622, "dlc": 24, "as": 1, "dli": 0, "dlic": 1, "gbre": 1,
+    }))
+    valve.dashboards.append(frames({"dwh": 26, "dtgr": 82300}))
+    await clock.run(connection.async_poll())
+    await hass.async_block_till_done()
+
+    hardness = sensor_id(hass, "water_hardness")
+    remaining = sensor_id(hass, "soft_water_remaining")
+    assert hardness is not None and remaining is not None
+    assert hass.states.get(hardness).state == "26"
+    assert hass.states.get(remaining).state == "823"
+    assert sensor_id(hass, "days_until_regeneration") is None
+
+
 async def test_variant_change_publishes_availability_without_replacing_entities(
     hass, entry_factory, runtime_factory, bluetooth_io, transport, clock,
 ):

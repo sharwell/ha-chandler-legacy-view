@@ -1122,9 +1122,16 @@ class ValveConnection:
         complete = advertisement.manufacturer_data_complete
         firmware = advertisement.firmware_version
         if advertisement.model == "Evb034":
-            # Its advertisement does not confirm the packet's Clack and twin
-            # flags. Both can change which Dashboard rows apply to a type code.
-            self._update_entity_capabilities(firmware_version=firmware if complete else None)
+            # A broadcast can fill a missing program code after the connected
+            # controller variant is known. It cannot supply the variant flags.
+            valve_type = None
+            if previous.valve_type_full is None and previous.is_clack_valve is not None:
+                valve_type = advertisement.valve_type_full
+            self._update_entity_capabilities(
+                firmware_version=firmware if complete else None,
+                valve_type=_map_valve_type(valve_type, previous.is_clack_valve is True),
+                valve_type_full=valve_type,
+            )
             return
         self._update_entity_capabilities(
             firmware_version=firmware if complete else None,
@@ -2281,13 +2288,18 @@ class ValveConnection:
             return
         updates = {"model": "Evb034", "firmware_version": firmware,
                    "firmware_major": firmware // 100, "firmware_minor": firmware % 100}
+        previous = self._entity_capabilities
         valve_type = integer(packet, "dlvt")
+        if valve_type is None:
+            valve_type = previous.valve_type_full
         twin = integer(packet, "dli")
         clack = integer(packet, "dlic")
-        is_clack = self._entity_capabilities.is_clack_valve
+        is_clack = previous.is_clack_valve
         if clack in (0, 1):
             is_clack = bool(clack)
             updates["is_clack_valve"] = is_clack
+        if valve_type is None and is_clack is not None and advertisement.model == "Evb034":
+            valve_type = advertisement.valve_type_full
         if valve_type is not None:
             updates["valve_type_full"] = valve_type
             if is_clack is not None:
