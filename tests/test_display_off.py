@@ -54,8 +54,7 @@ def assert_reported_variant(hass, firmware, clack):
     prefix = "L" if clack else "C"
     assert attributes["firmware_version"] == f"{prefix}{firmware // 100}.{firmware % 100:02d}"
     if clack:
-        battery = entity_id(hass, "sensor", "valve-a", "battery")
-        assert hass.states.get(battery).state == "unavailable"
+        assert er.async_get(hass).async_get_entity_id("sensor", DOMAIN, "valve-a_battery") is None
 
 
 @pytest.mark.parametrize("firmware,twin,clack,supported", [

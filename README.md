@@ -15,7 +15,7 @@ multiple valves by Bluetooth address.
 | Regeneration and backwash status | Shows whether the cycle is active, the confirmed step, valve movement, and time left in the current step where reported. Applicable valves also show brine soak or aeration status. |
 | Regeneration and backwash actions | Start now, advance an eligible running cycle, or request a cycle at the next scheduled time where supported. See [cycle controls](docs/polling.md#manual-cycle-controls). |
 | Monitoring | Reads on demand every 15 minutes by default, supports manual refresh, and offers optional persistent monitoring with saved entry defaults and per-valve overrides. |
-| Configuration controls | Provides Persistent Connection, Persistent Poll Interval, Authentication Lockout where applicable, and a confirmed Display Off setting on supported valves. |
+| Configuration controls | Provides **Persistent connection**, **Persistent poll interval**, **Authentication lockout** where applicable, and a confirmed **Display off** setting on supported valves. |
 | Device metadata | Reports model, firmware, and available type/variant diagnostics without requiring YAML configuration. |
 
 Evb034 support follows the reviewed Legacy View protocol and has automated
@@ -43,16 +43,23 @@ have expired or never-received readings. See [Polling and refreshing
 readings](docs/polling.md) for interval settings, manual refresh, custom
 automations, expiration, and recovery behavior.
 
-The **Time of Day** sensor is disabled by default when first registered to avoid
+Type-specific Dashboard sensors appear once Bluetooth identification confirms
+support. Metered softeners and twins get **Water hardness** and **Soft water
+remaining**. Other recognized programs get the backwash or regeneration
+countdown. The **Battery** sensor requires a non-Clack controller. Existing
+registry entries retain their IDs and settings. Unsupported readings from those
+entries are unavailable.
+
+The **Time of day** sensor is disabled by default when first registered to avoid
 frequent clock updates in Activity and history. Enable it in the entity settings
 if you want to display the valve's clock. Existing entities keep their current
-enabled or disabled setting; disable an existing Time of Day sensor manually
+enabled or disabled setting; disable an existing **Time of day** sensor manually
 to stop its updates. The integration still reads the valve clock during normal
 dashboard polling when this sensor is disabled.
 
-## Display Off control
+## Display off control
 
-The **Display Off** configuration switch is available on supported C4.13+
+The **Display off** configuration switch is available on supported C4.13+
 valves and twins, including supported newer BLE/Clack variants. Turning the
 switch **on blanks the valve's display**; turning it **off restores the
 display**. C4.10–C4.12 non-twin valves do not get this control. The switch
@@ -107,6 +114,11 @@ lookups and parent-device links by registry ID.
    Chandler valves. The integration uses the factory default valve passcode
    (`1234`) automatically; per-valve overrides can be configured later from the
    integration options. Only one instance of the integration is required.
+
+Home Assistant combines the device and entity labels when generating an ID.
+For example, a new **Battery** sensor on a device named **Backwashing Filter**
+gets `sensor.backwashing_filter_battery` with default naming and no area prefix.
+Existing entity IDs are retained, including IDs that repeat the device name.
 
 ## Development
 

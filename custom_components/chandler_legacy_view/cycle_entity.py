@@ -26,7 +26,7 @@ class ValveCycleEntity(ChandlerValveEntity):
         super().__init__(advertisement)
         self._connection = connection
         self._attr_unique_id = f"{advertisement.address}_{suffix}"
-        self._attr_name = self._reading_name = name
+        self._attr_name = name
 
     @property
     def _cycle(self) -> ValveCycleStatus | None:
@@ -61,7 +61,6 @@ class ValveCycleEntity(ChandlerValveEntity):
     def async_handle_discovery(self, advertisement: ValveAdvertisement) -> None:
         """Update device metadata and publish connection availability."""
         self.async_update_from_advertisement(advertisement)
-        self._attr_name = self._reading_name
         self._publish()
 
 

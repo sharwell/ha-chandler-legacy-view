@@ -61,7 +61,7 @@ framing is reserved for authenticated configuration writes.
 counter evidence from the current connection. Replies delivered before a
 write cannot count as its credential response.
 
-The Authentication Lockout switch is available on Evb034 because access is
+The **Authentication lockout** switch is available on Evb034 because access is
 reported in packet `as`, independently of the advertisement's status bits.
 Only an explicit credential rejection locks out retries. Missing, malformed
 or unknown authentication replies remain retryable; clearing lockout or
@@ -103,8 +103,12 @@ startup, preserving the address-based HA device and entity identities.
 ## Clack and EBX044 variants
 
 `CsMainCoreActivity` copies `dlIsClackValve`, `dlIsTwinValve` and the mapped
-valve type into the Dashboard model after connecting. Confirmed `dlic` and
-`dli` therefore govern availability, rather than the discovery name alone.
+valve type into the Dashboard model after connecting. The integration uses
+confirmed `dlic` and `dli` from packet identity to register variant-specific
+Dashboard sensors. For example, a raw type code of 4 can be a backwashing
+filter or a Clack metered softener. The integration retains a code learned
+from a packet across reconnects. A complete advertisement can supply a
+missing code, which the integration maps once the controller variant is known.
 The packet flag also controls `CsBlePacket$Companion.getFloatDivisor` and
 `CsBlePacket.getFullTimeString`: Clack always uses hundredths for usage and
 remaining volume and a 24-hour clock. The battery row and battery-sampling
