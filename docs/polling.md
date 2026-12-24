@@ -2,8 +2,8 @@
 
 With **Persistent connection** off, Home Assistant reads a valve every 15
 minutes by default and disconnects between reads. Advertisements still update
-presence and broadcast status; they do not trigger extra reads while the
-readings are current. Startup and recovery can request an earlier read.
+**Bluetooth reachability** and broadcast status without triggering extra reads
+while the readings are current. Startup and recovery can request an earlier read.
 
 Open **Settings → Devices & services → Chandler Legacy View → Configure**.
 Set **Default on-demand interval** in minutes (1–1440). To override one valve,
@@ -202,9 +202,9 @@ normal cycle status to see when a cycle actually starts.
 
 ## Reading expiration
 
-Expired Dashboard readings become unavailable
-independently of Bluetooth presence. Presence can remain on while a reading
-is unavailable. On-demand maximum age is the declared interval plus five
+Expired Dashboard readings become unavailable even when
+[Bluetooth reachability](../README.md#availability-and-refreshing-readings)
+stays on. On-demand maximum age is the declared interval plus five
 minutes of recovery allowance: 20 minutes by default, or 65 minutes for an
 hourly custom schedule. Persistent maximum age is the greater of three
 persistent intervals or two minutes (15 minutes at a five-minute interval).

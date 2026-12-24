@@ -10,7 +10,7 @@ multiple valves by Bluetooth address.
 
 | Capability | Behavior |
 | --- | --- |
-| Discovery and presence | Recognizes Chandler Bluetooth names/manufacturer data, registers each valve separately, and tracks reachability through connectable scanners or an active session. |
+| Discovery and reachability | Recognizes Chandler Bluetooth names and manufacturer data, registers each valve separately, and shows **Bluetooth reachability** as a diagnostic. |
 | Dashboard readings | Exposes flow, daily usage/peak flow, hardness, remaining water, days until regeneration/backwash, battery, and valve time where applicable. Model/type/Clack restrictions and missing-data/freshness rules govern availability. |
 | Regeneration and backwash status | Shows whether the cycle is active, the confirmed step, valve movement, and time left in the current step where reported. Applicable valves also show brine soak or aeration status. |
 | Regeneration and backwash actions | Start now, advance an eligible running cycle, or request a cycle at the next scheduled time where supported. See [cycle controls](docs/polling.md#manual-cycle-controls). |
@@ -28,20 +28,26 @@ updates continue.
 
 ## Availability and refreshing readings
 
-Availability follows Home Assistant's connectable Bluetooth scanners, including
-ESP32 proxies. A valve remains available if another proxy can still reach it.
-After a valve or proxy goes offline, Home Assistant's advertisement expiry can
-take up to five minutes to report the loss; see the
-[Bluetooth availability documentation](https://developers.home-assistant.io/docs/core/bluetooth/api/#subscribing-to-unavailable-callbacks).
-A live Bluetooth data session also keeps the valve available if it stops
-advertising while connected. If that session ends after advertisements have
-expired, its entities become unavailable. A new advertisement restores them
-and allows polling to resume.
+On the valve's device page, check the **Bluetooth reachability** diagnostic.
+It stays **On** while any connectable Bluetooth scanner
+(including an ESP32 proxy) can see the valve or a live data session is open.
+An advertisement alone is enough between polls. During a session the valve
+stays reachable even if its advertisements expire.
 
-Bluetooth presence and reading freshness are separate. An available valve can
-have expired or never-received readings. See [Polling and refreshing
-readings](docs/polling.md) for interval settings, manual refresh, custom
-automations, expiration, and recovery behavior.
+The diagnostic turns **Off** when Home Assistant has lost sight of the valve
+across all connectable scanners and no live session remains. Readings and
+controls that require the valve become unavailable. A new sighting by a
+connectable scanner or a new session turns the diagnostic back on.
+Advertisement expiry can take up to five minutes after a valve or proxy
+goes offline. See the
+[Bluetooth availability documentation](https://developers.home-assistant.io/docs/core/bluetooth/api/#subscribing-to-unavailable-callbacks).
+
+**Unavailable** means reachability cannot be determined, for example while
+the integration is unloaded. Attributes such as signal strength and valve
+status can reflect the last report even while the diagnostic is off.
+A reachable valve can reject authentication or have expired or missing
+readings. See [Polling and refreshing readings](docs/polling.md) for interval
+settings, manual refresh, custom automations, expiration, and recovery.
 
 Type-specific Dashboard sensors appear once Bluetooth identification confirms
 support. Metered softeners and twins get **Water hardness** and **Soft water
@@ -76,7 +82,7 @@ persistent recovery, protocol details, and validation limits.
 
 ## Firmware and advertisement updates
 
-Short status advertisements refresh presence without replacing trusted
+Short status advertisements refresh reachability without replacing trusted
 firmware metadata. After reload, firmware can remain unknown until complete
 identification arrives; an old incorrect value such as `C0.00` is cleared.
 A successful connection alone does not count as a successful Dashboard update.
@@ -153,7 +159,7 @@ proxy capacity, or live hardware recovery.
 * `custom_components/chandler_legacy_view/connection.py` owns reads, setting
   commands, session recovery, and their cleanup.
 * The `binary_sensor.py`, `sensor.py`, `number.py`, `switch.py`, and
-  `button.py` platforms expose presence, readings, controls, and actions.
+  `button.py` platforms expose reachability, readings, controls, and actions.
 * Configuration flow strings are located in
   `custom_components/chandler_legacy_view/translations/en.json`.
 

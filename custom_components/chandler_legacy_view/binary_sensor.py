@@ -9,6 +9,7 @@ from homeassistant.components.binary_sensor import (
     BinarySensorEntity,
 )
 from homeassistant.config_entries import ConfigEntry
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -31,35 +32,32 @@ from .entity import (
 from .models import ValveAdvertisement
 
 
-class ValvePresenceBinarySensor(ChandlerValveEntity, BinarySensorEntity):
-    """Represent the presence of a water system valve detected via Bluetooth."""
+class ValveReachabilityBinarySensor(ChandlerValveEntity, BinarySensorEntity):
+    """Report whether a connectable scanner or a live session sees the valve.
 
-    _attr_device_class = BinarySensorDeviceClass.PRESENCE
-    _attr_name = "Presence"
+    Discovery creates this diagnostic on first sighting. Keep the inherited
+    address as its unique ID so existing Presence entries retain their settings.
+    """
 
-    def __init__(self, advertisement: ValveAdvertisement) -> None:
-        super().__init__(advertisement)
-        self._attr_is_on = True
-        self._attr_available = True
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+    _attr_name = "Bluetooth reachability"
+    _attr_is_on = True
 
     @callback
     def async_handle_bluetooth_update(
         self, advertisement: ValveAdvertisement, change: ValveDiscoveryChange
     ) -> None:
-        """Handle updates from the Bluetooth discovery manager."""
+        """Publish confirmed loss as off, retaining the last known attributes."""
 
-        if change is ValveDiscoveryChange.UNAVAILABLE:
-            self._attr_is_on = False
-            self._attr_available = False
-        else:
-            self._attr_is_on = True
+        self._attr_is_on = change is ValveDiscoveryChange.AVAILABLE
+        if self._attr_is_on:
             self.async_update_from_advertisement(advertisement)
-            self._attr_available = True
-        self.async_write_ha_state()
+        if self.hass is not None and self.enabled:
+            self.async_write_ha_state()
 
     @property
     def extra_state_attributes(self) -> Mapping[str, int | str]:
-        """Provide metadata about the most recent advertisement."""
+        """Return cached valve metadata and status, even while unreachable."""
 
         attributes: dict[str, int | str] = {}
         is_clack_valve = advertisement_is_clack_valve(self._advertisement)
@@ -236,7 +234,7 @@ async def async_setup_entry(
     entry: ConfigEntry,
     async_add_entities: AddEntitiesCallback,
 ) -> None:
-    """Set up valve presence binary sensors from a config entry."""
+    """Set up valve reachability, status, and cycle binary sensors."""
 
     async_add_cycle_entities(
         hass, entry, async_add_entities,
@@ -275,7 +273,7 @@ async def async_setup_entry(
             return entity
 
         _get_or_create(
-            "presence", lambda: ValvePresenceBinarySensor(advertisement)
+            "reachability", lambda: ValveReachabilityBinarySensor(advertisement)
         )
         _get_or_create("bypass", lambda: ValveBypassBinarySensor(advertisement))
 

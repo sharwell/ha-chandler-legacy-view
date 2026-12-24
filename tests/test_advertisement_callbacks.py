@@ -39,7 +39,7 @@ async def setup_entities(hass, entry_factory, runtime_factory):
 
 
 def state(hass, suffix=""):
-    """Return valve-a's registered presence, salt, or bypass entity state."""
+    """Return valve-a's registered reachability, salt, or bypass entity state."""
     identifier = er.async_get(hass).async_get_entity_id("binary_sensor", DOMAIN, f"valve-a{suffix}")
     assert identifier is not None
     return hass.states.get(identifier)
@@ -166,6 +166,23 @@ async def test_another_connectable_adapter_keeps_the_valve_available(
     await hass.async_block_till_done()
     bluetooth_io.expire()
     assert discovery_manager.devices["valve-a"].salt_sensor_status == 1
+
+
+@pytest.mark.parametrize("connectable, expected", [(True, "on"), (False, "off")])
+async def test_reachability_follows_remaining_scanners_after_one_expires(
+    hass, entry_factory, runtime_factory, bluetooth_io, connectable, expected,
+):
+    await setup_entities(hass, entry_factory, runtime_factory)
+    bluetooth_io.add_scanner("scanner-b", connectable=connectable)
+    bluetooth_io.advertise(observed_at=monotonic_time_coarse() - 10000)
+    await hass.async_block_till_done()
+    assert state(hass).state == "on"
+    bluetooth_io.advertise(source="scanner-b")
+    bluetooth_io.expire()
+    await hass.async_block_till_done()
+    assert "valve-a" not in bluetooth_io.scanners["scanner-a"].discovered_addresses
+    assert "valve-a" in bluetooth_io.scanners["scanner-b"].discovered_addresses
+    assert state(hass).state == expected
 
 
 async def test_nonconnectable_reports_cannot_revive_an_unavailable_valve(

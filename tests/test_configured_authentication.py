@@ -97,6 +97,9 @@ async def test_correcting_configured_pin_recovers_published_readings(hass, entry
     lockout = entity_id(hass, "switch", "valve-a", "authentication_lockout")
     assert hass.states.get(usage).state == "unknown"
     assert hass.states.get(lockout).state == "on"
+    # Rejecting a PIN does not make the valve disappear from Bluetooth.
+    reachability = er.async_get(hass).async_get_entity_id("binary_sensor", DOMAIN, "valve-a")
+    assert hass.states.get(reachability).state == "on"
     assert connection.last_success is None
     assert valve.dashboard_requests == 0
 
